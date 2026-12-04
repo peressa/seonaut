@@ -1,3 +1,30 @@
+# SEOnaut — fork de Río360 (sin login)
+
+> Este fork le saca el login a SEOnaut porque corre detrás de **Cloudflare Access**, que ya autentica a cada persona del equipo.
+
+**Qué hace:** toda petición entra como un único usuario fijo del equipo (`SEONAUT_FIXED_USER_EMAIL`, por defecto `equipo@rio360.com.ar`), que se crea solo si no existe, con una contraseña inutilizable (no es un hash bcrypt válido). `/signin`, `/signup`, `/signout`, `/account/password` y `/account/delete` redirigen a `/`.
+
+**Dónde está el cambio** (aislado, para rebasar fácil sobre versiones nuevas):
+
+- `internal/services/noauth.go` — archivo nuevo con toda la lógica.
+- `internal/services/cookie_session.go` — una línea al inicio de `Auth`: `return s.noAuth(f)`.
+- `internal/routes/app.go` — `http.ListenAndServe(..., services.NoAuthRedirects(http.DefaultServeMux))` en vez de `nil`.
+
+**Variables opcionales:** `SEONAUT_FIXED_USER_EMAIL`, `SEONAUT_FIXED_USER_LANG` (por defecto `es`).
+
+**Actualizar a una versión nueva de upstream:**
+
+```sh
+git remote add upstream https://github.com/stjudewashere/seonaut.git
+git fetch upstream && git rebase upstream/main && git push --force-with-lease
+```
+
+**⚠️ Nunca expongas este fork sin un proxy que autentique:** cualquiera que llegue al puerto entra directo.
+
+Base: upstream `a67387f` (imagen `ghcr.io/stjudewashere/seonaut:main-a67387f`).
+
+---
+
 # SEOnaut
 [![Go Report Card](https://goreportcard.com/badge/github.com/stjudewashere/seonaut)](https://goreportcard.com/report/github.com/stjudewashere/seonaut) [![GitHub](https://img.shields.io/github/license/StJudeWasHere/seonaut)](LICENSE) [![GitHub Workflow Status](https://img.shields.io/github/actions/workflow/status/StJudeWasHere/seonaut/test.yml)](https://github.com/StJudeWasHere/seonaut/actions/workflows/test.yml)
 

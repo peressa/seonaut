@@ -94,7 +94,7 @@ func NewServer(container *services.Container) {
 	http.HandleFunc("GET /replay", container.CookieSession.Auth(replayHandler.proxyHandler))
 
 	fmt.Printf("Starting server at %s on port %d...\n", container.Config.HTTPServer.Server, container.Config.HTTPServer.Port)
-	err := http.ListenAndServe(fmt.Sprintf("%s:%d", container.Config.HTTPServer.Server, container.Config.HTTPServer.Port), nil)
+	err := http.ListenAndServe(fmt.Sprintf("%s:%d", container.Config.HTTPServer.Server, container.Config.HTTPServer.Port), services.NoAuthRedirects(http.DefaultServeMux)) // Río360 fork: no login
 	if err != nil {
 		log.Fatalf("error starting server: %v", err)
 	}

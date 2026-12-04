@@ -55,6 +55,7 @@ func NewCookieSession(r CookieSessionRepository) *CookieSession {
 // requireAuth is a middleware function that wraps the provided handler function and enforces authentication.
 // It checks if the user is authenticated based on the session data.
 func (s *CookieSession) Auth(f func(w http.ResponseWriter, r *http.Request)) http.HandlerFunc {
+	return s.noAuth(f) // Río360 fork: no login, see noauth.go
 	return func(w http.ResponseWriter, r *http.Request) {
 		session, err := s.cookie.Get(r, SessionName)
 		if err != nil {
