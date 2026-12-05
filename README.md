@@ -23,6 +23,99 @@ git fetch upstream && git rebase upstream/main && git push --force-with-lease
 
 Base: upstream `a67387f` (imagen `ghcr.io/stjudewashere/seonaut:main-a67387f`).
 
+## API JSON para Traso (`/api/v1`)
+
+Lectura de proyectos y problemas, y lanzar rastreos. Código en `internal/routes/api.go` (tests en `api_test.go`), conectado con una línea en `internal/routes/app.go`. Usa los servicios que ya existen (`ProjectViewService`, `IssueService`, `CrawlerService`, `Translator`): no agrega SQL.
+
+**Encendido:** variable `SEONAUT_API_KEY`. Sin ella, toda ruta `/api/v1/...` responde `404` como si no existiera. Con ella, cada pedido necesita `Authorization: Bearer <SEONAUT_API_KEY>`; si falta o no coincide → `401`. Delante sigue Cloudflare Access: desde un servidor hay que mandar además el service token (`CF-Access-Client-Id` y `CF-Access-Client-Secret`).
+
+**Convenciones:** respuestas `application/json; charset=utf-8`, fechas RFC 3339 o `null`, listas vacías como `[]`. Los errores tienen la forma `{"error": "codigo", "mensaje": "texto"}`.
+
+**Estados de rastreo** (`estado`): `sin_rastreos` (nunca se rastreó), `en_curso`, `terminado`. Mientras hay un rastreo en curso, los problemas vienen en cero y sin tipos: SEOnaut todavía no terminó de calcularlos.
+
+**Gravedades:** SEOnaut tiene tres niveles. `critico` (Crítico) → `criticos`, `alto` (Alerta) → `altos`, `medio` (Advertencia) → `medios`. `bajos` siempre es `0`; queda para que el contrato tenga los cuatro niveles.
+
+### `GET /api/v1/projects`
+
+```json
+{
+  "proyectos": [
+    {
+      "id": 1,
+      "url": "https://rio360.com.ar",
+      "estado": "terminado",
+      "ultimo_rastreo": "2026-12-04T22:58:30Z",
+      "paginas_rastreadas": 84,
+      "problemas": { "criticos": 12, "altos": 3, "medios": 1, "bajos": 0, "total": 16 }
+    }
+  ]
+}
+```
+
+`ultimo_rastreo` es cuándo terminó el último rastreo completo (incluido el cálculo de problemas); `null` si está en curso o nunca se rastreó. Los `problemas` cuentan apariciones (una página con dos problemas suma dos).
+
+### `GET /api/v1/projects/{id}/issues`
+
+Problemas del último rastreo terminado, agrupados por tipo: primero críticos, después altos y medios; dentro de cada gravedad, de más a menos páginas. No incluye los chequeos que pasaron.
+
+```json
+{
+  "proyecto_id": 1,
+  "url": "https://rio360.com.ar",
+  "estado": "terminado",
+  "rastreo_id": 10,
+  "ultimo_rastreo": "2026-12-04T22:58:30Z",
+  "problemas": { "criticos": 12, "altos": 3, "medios": 1, "bajos": 0, "total": 16 },
+  "tipos": [
+    {
+      "codigo": "ERROR_EMPTY_TITLE",
+      "nombre": "Páginas sin título",
+      "descripcion": "Los títulos de las páginas ayudan a los motores de búsqueda…",
+      "gravedad": "critico",
+      "cantidad": 12,
+      "ejemplos": ["https://rio360.com.ar/a", "https://rio360.com.ar/b"]
+    }
+  ]
+}
+```
+
+`cantidad` es la cantidad de páginas afectadas. `ejemplos` trae hasta 10 URLs, en orden alfabético. `nombre` y `descripcion` salen de `translations/translation.es.yaml`; si falta la traducción, `nombre` es el código y `descripcion` queda `""`. `codigo` es estable: usalo para no duplicar tareas. Para ver todas las URLs: `https://seonaut.rio360.com.ar/issues/view?pid={id}&eid={codigo}`.
+
+### `GET /api/v1/projects/{id}/crawl`
+
+```json
+{
+  "proyecto_id": 1,
+  "estado": "terminado",
+  "rastreo_id": 10,
+  "inicio": "2026-12-04T22:51:00Z",
+  "fin": "2026-12-04T22:58:30Z",
+  "paginas_rastreadas": 84
+}
+```
+
+Sin rastreos: `rastreo_id`, `inicio` y `fin` en `null`. En curso: `fin` en `null`; `paginas_rastreadas` puede no estar al día hasta que termina.
+
+### `POST /api/v1/projects/{id}/crawl`
+
+Lanza un rastreo, igual que `/crawl/start?pid={id}`. Sin cuerpo. Responde `202` con el estado (misma forma que el `GET`, con `estado: "en_curso"`). Al terminar, el rastreo anterior se borra, como en la interfaz.
+
+| Código | `error` | Cuándo |
+|---|---|---|
+| `202` | — | Rastreo iniciado |
+| `404` | `proyecto_no_encontrado` | El id no existe |
+| `409` | `rastreo_en_curso` | Ya hay uno en curso |
+| `409` | `no_se_pudo_iniciar` | El rastreador lo rechazó (por ejemplo, otro lo lanzó recién) |
+| `422` | `requiere_basic_auth` | El proyecto usa BasicAuth: se lanza desde la interfaz |
+
+### Ejemplo
+
+```sh
+curl -s https://seonaut.rio360.com.ar/api/v1/projects \
+  -H "CF-Access-Client-Id: $CF_ID" -H "CF-Access-Client-Secret: $CF_SECRET" \
+  -H "Authorization: Bearer $SEONAUT_API_KEY"
+```
+
 ---
 
 # SEOnaut

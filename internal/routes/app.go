@@ -27,6 +27,9 @@ func NewServer(container *services.Container) {
 	http.Handle("GET /robots.txt", fileServer)
 	http.Handle("GET /favicon.ico", fileServer)
 
+	// JSON API for Traso (Río360 fork), off unless SEONAUT_API_KEY is set. See api.go.
+	registerAPIRoutes(http.DefaultServeMux, newAPIHandler(container))
+
 	// Crawler routes
 	crawlHandler := crawlHandler{container}
 	http.HandleFunc("GET /crawl/start", container.CookieSession.Auth(crawlHandler.startHandler))
