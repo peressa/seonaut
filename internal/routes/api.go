@@ -2,7 +2,7 @@ package routes
 
 // Río360 fork: JSON API for Traso.
 //
-// Read-only access to projects and issues, plus starting a crawl. It is
+// Read access to projects and issues, adding a site and starting a crawl. It is
 // enabled only when SEONAUT_API_KEY is set; every request must send
 // "Authorization: Bearer <SEONAUT_API_KEY>". Without the variable every
 // /api/v1 route answers 404, as if the API did not exist.
@@ -16,6 +16,7 @@ import (
 	"encoding/json"
 	"log"
 	"net/http"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -49,6 +50,10 @@ type (
 		StartCrawler(p models.Project, b models.BasicAuth) error
 	}
 
+	apiProjects interface {
+		SaveProject(p *models.Project, userId int) error
+	}
+
 	apiTranslator interface {
 		Trans(lang, s string, args ...interface{}) string
 	}
@@ -61,6 +66,8 @@ type (
 		issues       apiIssues
 		crawler      apiCrawler
 		translator   apiTranslator
+		projects     apiProjects
+		agent        string
 	}
 )
 
@@ -120,6 +127,7 @@ type (
 // registerAPIRoutes adds the /api/v1 routes to mux.
 func registerAPIRoutes(mux *http.ServeMux, h *apiHandler) {
 	mux.HandleFunc("GET /api/v1/projects", h.guard(h.projectsHandler))
+	mux.HandleFunc("POST /api/v1/projects", h.guard(h.projectAddHandler))
 	mux.HandleFunc("GET /api/v1/projects/{id}/issues", h.guard(h.issuesHandler))
 	mux.HandleFunc("GET /api/v1/projects/{id}/crawl", h.guard(h.crawlStatusHandler))
 	mux.HandleFunc("POST /api/v1/projects/{id}/crawl", h.guard(h.crawlStartHandler))
@@ -141,6 +149,8 @@ func newAPIHandler(c *services.Container) *apiHandler {
 		issues:       c.IssueService,
 		crawler:      c.CrawlerService,
 		translator:   c.Translator,
+		projects:     c.ProjectService,
+		agent:        c.Config.Crawler.Agent,
 	}
 }
 
@@ -191,6 +201,76 @@ func (h *apiHandler) projectsHandler(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, struct {
 		Proyectos []apiProject `json:"proyectos"`
 	}{projects})
+}
+
+// POST /api/v1/projects  {"url": "https://example.com"}
+// Adds the site with the same defaults as the form (sitemap on, the
+// configured user agent) and starts its first crawl. A site that is already a
+// project is not added twice: the answer is the existing one, with 200.
+func (h *apiHandler) projectAddHandler(w http.ResponseWriter, r *http.Request) {
+	user, ok := h.user(r.Context())
+	if !ok {
+		writeAPIError(w, http.StatusInternalServerError, "sin_usuario", "No hay usuario del equipo.")
+		return
+	}
+
+	var body struct {
+		URL string `json:"url"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&body); err != nil {
+		writeAPIError(w, http.StatusBadRequest, "url_invalida", "Mandá {\"url\": \"https://...\"}.")
+		return
+	}
+	u, err := url.Parse(strings.TrimSpace(body.URL))
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		writeAPIError(w, http.StatusBadRequest, "url_invalida", "La dirección tiene que empezar con https://.")
+		return
+	}
+	site := u.Scheme + "://" + u.Host
+
+	if pv, found := h.findProject(user.Id, u.Host); found {
+		writeJSON(w, http.StatusOK, h.project(pv))
+		return
+	}
+
+	p := &models.Project{URL: site, CrawlSitemap: true, UserAgent: h.agent}
+	if err := h.projects.SaveProject(p, user.Id); err != nil {
+		writeAPIError(w, http.StatusBadRequest, "no_se_pudo_agregar", "No se pudo agregar: "+err.Error())
+		return
+	}
+
+	pv, found := h.findProject(user.Id, u.Host)
+	if !found {
+		writeAPIError(w, http.StatusInternalServerError, "no_se_pudo_agregar", "Se agregó pero no aparece en la lista.")
+		return
+	}
+	if err := h.crawler.StartCrawler(pv.Project, models.BasicAuth{}); err != nil {
+		log.Printf("api: first crawl for %s error: %v\n", pv.Project.URL, err)
+	}
+	writeJSON(w, http.StatusCreated, h.project(pv))
+}
+
+// findProject finds the team's project for a host, with or without "www.".
+func (h *apiHandler) findProject(uid int, host string) (models.ProjectView, bool) {
+	bare := func(s string) string { return strings.TrimPrefix(strings.ToLower(s), "www.") }
+	for _, pv := range h.projectViews.GetProjectViews(uid) {
+		if u, err := url.Parse(pv.Project.URL); err == nil && bare(u.Host) == bare(host) {
+			return pv, true
+		}
+	}
+	return models.ProjectView{}, false
+}
+
+func (h *apiHandler) project(pv models.ProjectView) apiProject {
+	status := crawlStatus(pv)
+	return apiProject{
+		ID:                pv.Project.Id,
+		URL:               pv.Project.URL,
+		Estado:            status.Estado,
+		UltimoRastreo:     status.Fin,
+		PaginasRastreadas: status.PaginasRastreadas,
+		Problemas:         issueTotals(pv.Crawl, status.Estado),
+	}
 }
 
 // GET /api/v1/projects/{id}/issues

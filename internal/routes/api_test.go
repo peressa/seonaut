@@ -83,6 +83,19 @@ func (f *fakeCrawler) StartCrawler(p models.Project, b models.BasicAuth) error {
 	return nil
 }
 
+// fakeSaver adds the project to the views, as the real repository would.
+type fakeSaver struct {
+	views *fakeProjectViews
+	saved []models.Project
+}
+
+func (f *fakeSaver) SaveProject(p *models.Project, uid int) error {
+	p.Id = int64(len(f.views.views) + 1)
+	f.saved = append(f.saved, *p)
+	f.views.views[int(p.Id)] = models.ProjectView{Project: *p, Crawl: models.Crawl{Crawling: true}}
+	return nil
+}
+
 type fakeTranslator struct{}
 
 func (fakeTranslator) Trans(lang, s string, args ...interface{}) string {
@@ -102,6 +115,7 @@ func (fakeTranslator) Trans(lang, s string, args ...interface{}) string {
 type apiFixture struct {
 	mux     *http.ServeMux
 	crawler *fakeCrawler
+	saver   *fakeSaver
 }
 
 func newAPIFixture(t *testing.T, key string) *apiFixture {
@@ -110,11 +124,7 @@ func newAPIFixture(t *testing.T, key string) *apiFixture {
 
 	cs := services.NewCookieSession(fakeUserRepo{})
 	crawler := &fakeCrawler{}
-	h := &apiHandler{
-		key:  key,
-		auth: cs.Auth,
-		user: cs.GetUser,
-		projectViews: &fakeProjectViews{views: map[int]models.ProjectView{
+	views := &fakeProjectViews{views: map[int]models.ProjectView{
 			// Finished crawl.
 			1: {
 				Project: models.Project{Id: 1, URL: "https://rio360.com.ar"},
@@ -136,10 +146,18 @@ func newAPIFixture(t *testing.T, key string) *apiFixture {
 				Project: models.Project{Id: 4, URL: "https://privado.example", BasicAuth: true},
 				Crawl:   models.Crawl{Id: 12, Start: testStart, End: testEnd, IssuesEnd: testEnd},
 			},
-		}},
-		issues:     fakeIssues{},
-		crawler:    crawler,
-		translator: fakeTranslator{},
+		}}
+	saver := &fakeSaver{views: views}
+	h := &apiHandler{
+		key:          key,
+		auth:         cs.Auth,
+		user:         cs.GetUser,
+		projectViews: views,
+		issues:       fakeIssues{},
+		crawler:      crawler,
+		translator:   fakeTranslator{},
+		projects:     saver,
+		agent:        "SEOnautBot/1.0",
 	}
 
 	mux := http.NewServeMux()
@@ -147,11 +165,15 @@ func newAPIFixture(t *testing.T, key string) *apiFixture {
 	mux.HandleFunc("GET /", func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("<html>app</html>")) })
 	registerAPIRoutes(mux, h)
 
-	return &apiFixture{mux: mux, crawler: crawler}
+	return &apiFixture{mux: mux, crawler: crawler, saver: saver}
 }
 
 func (f *apiFixture) do(method, path, auth string) *httptest.ResponseRecorder {
-	req := httptest.NewRequest(method, path, nil)
+	return f.send(method, path, auth, "")
+}
+
+func (f *apiFixture) send(method, path, auth, body string) *httptest.ResponseRecorder {
+	req := httptest.NewRequest(method, path, strings.NewReader(body))
 	if auth != "" {
 		req.Header.Set("Authorization", auth)
 	}
@@ -407,5 +429,46 @@ func TestAPIDoesNotShadowApp(t *testing.T) {
 	rec := f.do("GET", "/", "")
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "<html>") {
 		t.Errorf("GET / = %d %q", rec.Code, rec.Body.String())
+	}
+}
+
+func TestAPIProjectAdd(t *testing.T) {
+	f := newAPIFixture(t, testAPIKey)
+
+	rec := f.send("POST", "/api/v1/projects", "Bearer "+testAPIKey, `{"url":"https://www.nuevo.com.ar/contacto"}`)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("status = %d: %s", rec.Code, rec.Body.String())
+	}
+	var p apiProject
+	decode(t, rec, &p)
+	if p.ID != 5 || p.URL != "https://www.nuevo.com.ar" || p.Estado != crawlNone {
+		t.Errorf("project = %+v", p)
+	}
+	saved := f.saver.saved[0]
+	if !saved.CrawlSitemap || saved.UserAgent != "SEOnautBot/1.0" {
+		t.Errorf("saved = %+v", saved)
+	}
+	if len(f.crawler.started) != 1 || f.crawler.started[0] != 5 {
+		t.Errorf("crawls = %v, want the new project's first crawl", f.crawler.started)
+	}
+
+	// The same site again, with or without www: the existing one, not a copy.
+	for _, u := range []string{"https://nuevo.com.ar", "https://rio360.com.ar/"} {
+		rec = f.send("POST", "/api/v1/projects", "Bearer "+testAPIKey, `{"url":"`+u+`"}`)
+		if rec.Code != http.StatusOK {
+			t.Errorf("%s again = %d", u, rec.Code)
+		}
+	}
+	if len(f.saver.saved) != 1 {
+		t.Errorf("saved %d projects, want 1", len(f.saver.saved))
+	}
+
+	for _, body := range []string{"", "{}", `{"url":"ftp://x.com"}`, `{"url":"nuevo.com.ar"}`} {
+		if rec := f.send("POST", "/api/v1/projects", "Bearer "+testAPIKey, body); rec.Code != http.StatusBadRequest {
+			t.Errorf("body %q = %d, want 400", body, rec.Code)
+		}
+	}
+	if rec := f.send("POST", "/api/v1/projects", "Bearer mala", `{"url":"https://otro.com"}`); rec.Code != http.StatusUnauthorized {
+		t.Errorf("wrong key = %d", rec.Code)
 	}
 }

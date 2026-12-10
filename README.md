@@ -54,6 +54,14 @@ Lectura de proyectos y problemas, y lanzar rastreos. Código en `internal/routes
 
 `ultimo_rastreo` es cuándo terminó el último rastreo completo (incluido el cálculo de problemas); `null` si está en curso o nunca se rastreó. Los `problemas` cuentan apariciones (una página con dos problemas suma dos).
 
+### `POST /api/v1/projects`
+
+Agrega una web con lo mismo que el formulario (sitemap prendido y el User-Agent de la configuración) y arranca su primer rastreo. Cuerpo: `{"url": "https://cliente.com"}`; se guarda solo el esquema y el dominio.
+
+- `201` con el proyecto nuevo (mismo formato que en la lista).
+- `200` con el que ya existe, si esa web ya estaba (con o sin `www.`): no se duplica.
+- `400` si la dirección no empieza con `http://` o `https://`.
+
 ### `GET /api/v1/projects/{id}/issues`
 
 Problemas del último rastreo terminado, agrupados por tipo: primero críticos, después altos y medios; dentro de cada gravedad, de más a menos páginas. No incluye los chequeos que pasaron.
