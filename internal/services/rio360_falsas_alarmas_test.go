@@ -98,7 +98,9 @@ func newSiteServer(fonts string, extraHTML string, external map[string]int) *htt
 
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/" {
-			http.NotFound(w, r)
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			w.WriteHeader(http.StatusNotFound)
+			fmt.Fprint(w, "<html><head><title>404</title></head><body>No existe</body></html>")
 			return
 		}
 		w.Header().Set("Strict-Transport-Security", hsts)
@@ -250,4 +252,31 @@ func TestRio360LinkedIn999NoEsEnlaceRoto(t *testing.T) {
 	rec = runE2ECrawl(t, site.URL, true)
 
 	assertIssues(t, rec, "Real 404", errors.ErrorExternalLinkBroken, []string{site.URL + "/"})
+}
+
+// A missing image answered with an HTML error page is reported once, as a 4xx error.
+// The page checks (short title, missing lang, security headers...) must not repeat it.
+// The site's real pages keep their page checks.
+func TestRio360URLConErrorSoloAvisoDeEstado(t *testing.T) {
+	fonts := newFontsServer()
+	defer fonts.Close()
+	site := newSiteServer(fonts.URL, `<img src="/assets/img/no-existe.png" alt="x" width="1" height="1">`,
+		map[string]int{})
+	defer site.Close()
+
+	rec := runE2ECrawl(t, site.URL, false)
+	missing := site.URL + "/assets/img/no-existe.png"
+
+	assertIssues(t, rec, "404", errors.Error40x, []string{missing})
+	for _, errorType := range []int{errors.ErrorShortTitle, errors.ErrorNoLang, errors.ErrorMissingHSTSHeader,
+		errors.ErrorMissingCSP, errors.ErrorContentTypeOptions, errors.ErrorIncorrectMediaType, errors.ErrorNoH1} {
+		for _, u := range rec.get(errorType) {
+			if u == missing {
+				t.Errorf("issue type %d should not be reported on the 404 URL", errorType)
+			}
+		}
+	}
+
+	// The page without HSTS is still reported.
+	assertIssues(t, rec, "HSTS", errors.ErrorMissingHSTSHeader, []string{site.URL + "/sin-hsts"})
 }

@@ -13,7 +13,8 @@ func (sr *SqlReporter) OrphanPagesReporter(c *models.Crawl) *models.MultipageIss
 			pagereports.id
 		FROM pagereports
 		LEFT JOIN links ON pagereports.url_hash = links.url_hash and pagereports.crawl_id = links.crawl_id
-		WHERE pagereports.media_type = "text/html" AND links.url IS NULL AND pagereports.crawl_id = ?`
+		WHERE pagereports.media_type = "text/html" AND links.url IS NULL AND pagereports.crawl_id = ?
+			AND pagereports.status_code < 400`
 
 	return &models.MultipageIssueReporter{
 		Pstream:   sr.pageReportsQuery(query, c.Id),

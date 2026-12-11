@@ -12,6 +12,7 @@ import (
 
 	"golang.org/x/net/html"
 
+	"github.com/stjudewashere/seonaut/internal/issues/errors"
 	"github.com/stjudewashere/seonaut/internal/models"
 )
 
@@ -60,6 +61,13 @@ func (r *ReportManager) CreatePageIssues(p *models.PageReport, htmlNode *html.No
 	}()
 
 	for _, c := range r.pageCallbacks {
+		// Río360: an error response (4xx/5xx) is reported once, by its status issue.
+		// Its body is the server's error page, so the page checks (title, lang,
+		// security headers...) would only repeat the same problem.
+		if p.StatusCode >= 400 && c.ErrorType != errors.Error40x && c.ErrorType != errors.Error50x {
+			continue
+		}
+
 		if c.Callback(p, htmlNode, header) {
 			iStream <- &models.Issue{
 				PageReportId: p.Id,

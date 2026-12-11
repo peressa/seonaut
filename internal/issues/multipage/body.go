@@ -15,9 +15,11 @@ func (sr *SqlReporter) DuplicatedContent(c *models.Crawl) *models.MultipageIssue
 			SELECT body_hash
 			FROM pagereports
 			WHERE crawl_id = ? AND media_type = "text/html" AND body_hash <> ""
+			AND status_code >= 200 AND status_code < 300
 			GROUP BY body_hash
 			HAVING COUNT(*) > 1
-		) AND crawl_id = ? AND media_type = "text/html" AND body_hash <> ""`
+		) AND crawl_id = ? AND media_type = "text/html" AND body_hash <> ""
+		AND status_code >= 200 AND status_code < 300`
 
 	return &models.MultipageIssueReporter{
 		Pstream:   sr.pageReportsQuery(query, c.Id, c.Id),
