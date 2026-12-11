@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"testing"
+	"time"
 
 	"github.com/stjudewashere/seonaut/internal/crawler"
 )
@@ -12,6 +13,60 @@ import (
 type mockClient struct {
 	lastRequest *http.Request
 	ForceError  bool
+}
+
+type requestFunc func(*http.Request) (*http.Response, error)
+
+func (f requestFunc) Do(req *http.Request) (*http.Response, error) {
+	return f(req)
+}
+
+func TestRequestIntervalIsSharedByGETAndHEADForSelectedHosts(t *testing.T) {
+	const interval = 25 * time.Millisecond
+	entered := make(chan string, 3)
+	finishFirst := make(chan struct{}, 1)
+	defer close(finishFirst)
+	client := crawler.NewBasicClient(&crawler.ClientOptions{
+		RequestInterval: interval,
+		IntervalHosts:   []string{"sumaveritas.ong", "www.sumaveritas.ong"},
+	}, requestFunc(func(req *http.Request) (*http.Response, error) {
+		entered <- req.URL.Hostname()
+		if req.Method == http.MethodGet {
+			<-finishFirst
+		}
+		return &http.Response{StatusCode: http.StatusOK}, nil
+	}))
+	errs := make(chan error, 3)
+	go func() { _, err := client.Get("https://sumaveritas.ong/robots.txt"); errs <- err }()
+	if got := <-entered; got != "sumaveritas.ong" {
+		t.Fatalf("first request went to %s", got)
+	}
+	go func() { _, err := client.Head("https://www.sumaveritas.ong/sitemap.xml"); errs <- err }()
+	go func() { _, err := client.Head("https://example.org/"); errs <- err }()
+
+	select {
+	case got := <-entered:
+		if got != "example.org" {
+			t.Fatalf("request to %s should have waited for the in-flight GET", got)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("the unrelated host waited behind the limited host")
+	}
+	finishedAt := time.Now()
+	finishFirst <- struct{}{}
+	select {
+	case got := <-entered:
+		if elapsed := time.Since(finishedAt); got != "www.sumaveritas.ong" || elapsed < interval {
+			t.Fatalf("unexpected next request to %s after %s", got, elapsed)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("the waiting HEAD request did not run")
+	}
+	for range 3 {
+		if err := <-errs; err != nil {
+			t.Fatal(err)
+		}
+	}
 }
 
 func (m *mockClient) Do(req *http.Request) (*http.Response, error) {

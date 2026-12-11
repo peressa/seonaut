@@ -198,12 +198,18 @@ func (s *CrawlerService) addCrawler(u *url.URL, p *models.Project, b *models.Bas
 		p.UserAgent = s.config.Agent
 	}
 
-	client := crawler.NewBasicClient(&crawler.ClientOptions{
+	clientOptions := &crawler.ClientOptions{
 		UserAgent:        p.UserAgent,
 		BasicAuthDomains: []string{mainDomain, "www." + mainDomain},
 		AuthUser:         b.AuthUser,
 		AuthPass:         b.AuthPass,
-	}, httpClient)
+	}
+	if strings.TrimPrefix(strings.ToLower(u.Hostname()), "www.") == "sumaveritas.ong" {
+		// WNPower limits closely spaced bot requests to this site, including assets and sitemaps.
+		clientOptions.IntervalHosts = []string{"sumaveritas.ong", "www.sumaveritas.ong"}
+		clientOptions.RequestInterval = 2500 * time.Millisecond
+	}
+	client := crawler.NewBasicClient(clientOptions, httpClient)
 
 	// Creates a new crawler with the crawler's response handler.
 	s.crawlers[p.Id] = crawler.NewCrawler(u, options, client)

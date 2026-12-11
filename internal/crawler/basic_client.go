@@ -5,6 +5,9 @@ import (
 	"net/http"
 	"net/http/httptrace"
 	"net/url"
+	"slices"
+	"strings"
+	"sync"
 	"time"
 
 	"github.com/mileusna/useragent"
@@ -18,6 +21,9 @@ type BasicClient struct {
 	Options *ClientOptions
 	client  HTTPRequester
 	uaName  string
+
+	requestLock sync.Mutex
+	nextRequest time.Time
 }
 
 type ClientOptions struct {
@@ -25,6 +31,8 @@ type ClientOptions struct {
 	BasicAuthDomains []string
 	AuthUser         string
 	AuthPass         string
+	RequestInterval  time.Duration
+	IntervalHosts    []string
 }
 
 func NewBasicClient(options *ClientOptions, client HTTPRequester) *BasicClient {
@@ -82,6 +90,16 @@ func (c *BasicClient) Head(urlStr string) (*ClientResponse, error) {
 // do executes a request and returns its response and error.
 // It sets the client's User-Agent as well as the BasicAuth details if they are available.
 func (c *BasicClient) do(req *http.Request) (*ClientResponse, error) {
+	// Keep the wait outside the TTFB measurement and share the interval across workers.
+	if c.Options.RequestInterval > 0 && slices.Contains(c.Options.IntervalHosts, strings.ToLower(req.URL.Hostname())) {
+		c.requestLock.Lock()
+		defer func() {
+			c.nextRequest = time.Now().Add(c.Options.RequestInterval)
+			c.requestLock.Unlock()
+		}()
+		time.Sleep(time.Until(c.nextRequest))
+	}
+
 	cr := &ClientResponse{}
 
 	start := time.Now()
