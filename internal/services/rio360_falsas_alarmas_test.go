@@ -280,3 +280,30 @@ func TestRio360URLConErrorSoloAvisoDeEstado(t *testing.T) {
 	// The page without HSTS is still reported.
 	assertIssues(t, rec, "HSTS", errors.ErrorMissingHSTSHeader, []string{site.URL + "/sin-hsts"})
 }
+
+// A third party site with bot protection (hilton.com answers 403) is a blocked
+// verification, not a broken link. A real 404 on the same site is still reported.
+func TestRio360Hilton403NoEsEnlaceRoto(t *testing.T) {
+	hilton := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/roto" {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		w.WriteHeader(http.StatusForbidden)
+	}))
+	defer hilton.Close()
+
+	fonts := newFontsServer()
+	defer fonts.Close()
+
+	site := newSiteServer(fonts.URL, `<a href="`+hilton.URL+`/en/hilton-honors/">Hilton Honors</a>`, nil)
+	rec := runE2ECrawl(t, site.URL, true)
+	site.Close()
+	assertIssues(t, rec, "Hilton 403", errors.ErrorExternalLinkBroken, nil)
+
+	site = newSiteServer(fonts.URL, `<a href="`+hilton.URL+`/en/hilton-honors/">Hilton Honors</a>`+
+		`<a href="`+hilton.URL+`/roto">roto</a>`, nil)
+	defer site.Close()
+	rec = runE2ECrawl(t, site.URL, true)
+	assertIssues(t, rec, "Real 404", errors.ErrorExternalLinkBroken, []string{site.URL + "/"})
+}

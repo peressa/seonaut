@@ -512,6 +512,11 @@ func TestExternalLinkBrokenVerificationBlocked(t *testing.T) {
 	if reporter.Callback(newPage(models.StatusVerificationBlocked), &html.Node{}, &http.Header{}) {
 		t.Errorf("TestExternalLinkBrokenVerificationBlocked: 999 should not be reported as broken")
 	}
+	for _, status := range []int{403, 429} {
+		if reporter.Callback(newPage(status), &html.Node{}, &http.Header{}) {
+			t.Errorf("TestExternalLinkBrokenVerificationBlocked: bot protection %d should not be reported as broken", status)
+		}
+	}
 
 	for _, status := range []int{404, 410, 500, -1} {
 		if !reporter.Callback(newPage(status), &html.Node{}, &http.Header{}) {
