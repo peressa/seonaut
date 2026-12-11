@@ -51,6 +51,23 @@ func TestStatus30xIssues(t *testing.T) {
 	}
 }
 
+func TestStatus30xWithdrawal(t *testing.T) {
+	pageReport := &models.PageReport{
+		Crawled:     true,
+		StatusCode:  http.StatusFound,
+		URL:         "https://hiltonmendoza.com/v1/hilton-mendoza/withdrawal",
+		RedirectURL: "https://clientes.rio360.com.ar/formularios/hilton/arrepentimiento",
+	}
+	reporter := page.NewStatus30xReporter()
+	if reporter.Callback(pageReport, nil, &http.Header{}) {
+		t.Fatal("the configured withdrawal destination is an intentional redirect")
+	}
+	pageReport.RedirectURL = "https://hiltonmendoza.com/"
+	if !reporter.Callback(pageReport, nil, &http.Header{}) {
+		t.Fatal("an unexpected withdrawal destination must be reported")
+	}
+}
+
 // Test the Status40x reporter with a PageReport that has an status code in the 20x range.
 // The reporter should not report the issue.
 func TestStatus40xNoIssues(t *testing.T) {

@@ -20,40 +20,41 @@ func TestAltTextReporterNoIssues(t *testing.T) {
 		MediaType: "text/html",
 	}
 
-	// Add an image with alt text
-	pageReport.Images = append(pageReport.Images, models.Image{
-		Alt: "Image alt text",
-	})
+	doc, err := html.Parse(strings.NewReader(`<picture aria-hidden="true"><source srcset="/mobile.webp"><img src="/poster.webp" alt=""></picture><img src="/room.webp" alt="Room"><img data-room-dialog-image alt="">`))
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	reporter := page.NewAltTextReporter()
 	if reporter.ErrorType != errors.ErrorImagesWithNoAlt {
 		t.Errorf("TestNoIssues: error type is not correct")
 	}
 
-	reportsIssue := reporter.Callback(pageReport, &html.Node{}, &http.Header{})
+	reportsIssue := reporter.Callback(pageReport, doc, &http.Header{})
 
 	if reportsIssue == true {
 		t.Errorf("TestAltTextReporterNoIssues: reportsIssue should be false")
 	}
 }
 
-// Test the LittleContent reporter with a pageReport that does
-// have a little content issue. The reporter should report the issue.
+// Images missing the attribute should still be reported.
 func TestAltTextReporterIssues(t *testing.T) {
 	pageReport := &models.PageReport{
 		Crawled:   true,
 		MediaType: "text/html",
 	}
 
-	// Add an image without alt text
-	pageReport.Images = append(pageReport.Images, models.Image{})
+	doc, err := html.Parse(strings.NewReader(`<img src="/missing.webp">`))
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	reporter := page.NewAltTextReporter()
 	if reporter.ErrorType != errors.ErrorImagesWithNoAlt {
 		t.Errorf("TestNoIssues: error type is not correct")
 	}
 
-	reportsIssue := reporter.Callback(pageReport, &html.Node{}, &http.Header{})
+	reportsIssue := reporter.Callback(pageReport, doc, &http.Header{})
 
 	if reportsIssue == false {
 		t.Errorf("TestAltTextReporterIssues: reportsIssue should be true")

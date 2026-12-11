@@ -12,20 +12,27 @@ import (
 )
 
 // Returns a report_manager.PageIssueReporter with a callback function to check
-// if a page has images with no alt attribute. The callback returns true in case
-// the page is text/html and contains images with empty or missing alt attribute.
+// if a page has images with a missing alt attribute. An explicit empty alt is
+// valid for decorative images.
 func NewAltTextReporter() *models.PageIssueReporter {
 	c := func(pageReport *models.PageReport, htmlNode *html.Node, header *http.Header) bool {
 		if !pageReport.Crawled {
 			return false
 		}
 
-		if pageReport.MediaType != "text/html" {
+		if pageReport.MediaType != "text/html" || htmlNode == nil {
 			return false
 		}
 
-		for _, i := range pageReport.Images {
-			if i.Alt == "" {
+		for _, img := range htmlquery.Find(htmlNode, "//img") {
+			hasAlt := false
+			for _, attr := range img.Attr {
+				if attr.Namespace == "" && attr.Key == "alt" {
+					hasAlt = true
+					break
+				}
+			}
+			if !hasAlt {
 				return true
 			}
 		}

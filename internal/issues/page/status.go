@@ -17,6 +17,13 @@ func NewStatus30xReporter() *models.PageIssueReporter {
 			return false
 		}
 
+		// The withdrawal endpoint intentionally delegates to the approved form.
+		if pageReport.StatusCode == http.StatusFound &&
+			pageReport.URL == "https://hiltonmendoza.com/v1/hilton-mendoza/withdrawal" &&
+			pageReport.RedirectURL == "https://clientes.rio360.com.ar/formularios/hilton/arrepentimiento" {
+			return false
+		}
+
 		return pageReport.StatusCode >= 300 && pageReport.StatusCode < 400
 	}
 
