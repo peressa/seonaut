@@ -524,3 +524,35 @@ func TestExternalLinkBrokenVerificationBlocked(t *testing.T) {
 		}
 	}
 }
+
+// WhatsApp click-to-chat links (wa.me) always redirect and Instagram redirects robots
+// to its login page: neither is reported. Other external redirects, such as
+// youtube.com to www.youtube.com, are still reported.
+func TestExternalLinkRedirectExpectedHosts(t *testing.T) {
+	reporter := page.NewExternalLinkRedirectReporter()
+
+	newPage := func(links ...string) *models.PageReport {
+		p := &models.PageReport{Crawled: true, MediaType: "text/html", StatusCode: 200}
+		for _, l := range links {
+			p.ExternalLinks = append(p.ExternalLinks, models.Link{URL: l, StatusCode: 302})
+		}
+		return p
+	}
+
+	expected := newPage("https://wa.me/542616018851", "https://www.instagram.com/grispoabogados/",
+		"https://instagram.com/hotelhiltonmendoza/")
+	if reporter.Callback(expected, &html.Node{}, &http.Header{}) {
+		t.Errorf("wa.me and instagram.com redirects should not be reported")
+	}
+
+	real := newPage("https://wa.me/542616018851", "https://youtube.com/@sumaveritas")
+	if !reporter.Callback(real, &html.Node{}, &http.Header{}) {
+		t.Errorf("youtube.com redirect should be reported")
+	}
+
+	// A look-alike host is not excluded.
+	lookAlike := newPage("https://notwa.me/123")
+	if !reporter.Callback(lookAlike, &html.Node{}, &http.Header{}) {
+		t.Errorf("notwa.me redirect should be reported")
+	}
+}

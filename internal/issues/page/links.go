@@ -2,6 +2,8 @@ package page
 
 import (
 	"net/http"
+	"net/url"
+	"strings"
 
 	"github.com/stjudewashere/seonaut/internal/issues/errors"
 	"github.com/stjudewashere/seonaut/internal/models"
@@ -178,7 +180,7 @@ func NewExternalLinkRedirectReporter() *models.PageIssueReporter {
 		}
 
 		for _, l := range pageReport.ExternalLinks {
-			if l.StatusCode >= 300 && l.StatusCode <= 399 {
+			if l.StatusCode >= 300 && l.StatusCode <= 399 && !redirectIsExpected(l.URL) {
 				return true
 			}
 		}
@@ -253,4 +255,26 @@ func NewLocalhostLinksReporter() *models.PageIssueReporter {
 		ErrorType: errors.ErrorLocalhostLinks,
 		Callback:  c,
 	}
+}
+
+// Río360: hosts whose links redirect by design or only redirect automated clients.
+// The redirect can't be avoided by linking to the final destination, so it is not
+// reported:
+//   - wa.me is WhatsApp's official click-to-chat link and always redirects to
+//     api.whatsapp.com.
+//   - instagram.com sends robots to its login page now and then, but not people.
+var expectedRedirectHosts = map[string]bool{
+	"wa.me":         true,
+	"instagram.com": true,
+}
+
+// redirectIsExpected returns true if the link's host (without www.) is one of the
+// expectedRedirectHosts.
+func redirectIsExpected(link string) bool {
+	u, err := url.Parse(link)
+	if err != nil {
+		return false
+	}
+
+	return expectedRedirectHosts[strings.TrimPrefix(strings.ToLower(u.Hostname()), "www.")]
 }
