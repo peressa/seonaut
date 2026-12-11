@@ -267,3 +267,32 @@ func TestDOMSizeIssues(t *testing.T) {
 		t.Errorf("reportsIssue should be true")
 	}
 }
+
+// A stylesheet without extension served as text/css (Google Fonts css2 URLs) must not
+// be reported. The same URL served with the wrong type, or a page without extension
+// served as text/css when it is not used as a stylesheet, must still be reported.
+func TestIncorrectMediaTypeStylesheet(t *testing.T) {
+	reporter := page.NewIncorrectMediaTypeReporter()
+
+	u := "https://fonts.googleapis.com/css2?family=Playfair+Display:wght@400;500&display=swap"
+	parsedURL, err := url.Parse(u)
+	if err != nil {
+		t.Fatalf("error parsing URL: %v", err)
+	}
+
+	stylesheet := &models.PageReport{URL: u, ParsedURL: parsedURL, MediaType: "text/css", UsedAsStylesheet: true}
+	if reporter.Callback(stylesheet, &html.Node{}, &http.Header{}) {
+		t.Errorf("TestIncorrectMediaTypeStylesheet: text/css stylesheet should not be reported")
+	}
+
+	wrongType := &models.PageReport{URL: u, ParsedURL: parsedURL, MediaType: "text/plain", UsedAsStylesheet: true}
+	if !reporter.Callback(wrongType, &html.Node{}, &http.Header{}) {
+		t.Errorf("TestIncorrectMediaTypeStylesheet: stylesheet served as text/plain should be reported")
+	}
+
+	pageURL, _ := url.Parse("https://example.com/about")
+	notStylesheet := &models.PageReport{URL: pageURL.String(), ParsedURL: pageURL, MediaType: "text/css"}
+	if !reporter.Callback(notStylesheet, &html.Node{}, &http.Header{}) {
+		t.Errorf("TestIncorrectMediaTypeStylesheet: page served as text/css should be reported")
+	}
+}

@@ -1,0 +1,192 @@
+package services_test
+
+import (
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"sort"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/stjudewashere/seonaut/internal/config"
+	"github.com/stjudewashere/seonaut/internal/issues/errors"
+	pagereporters "github.com/stjudewashere/seonaut/internal/issues/page"
+	"github.com/stjudewashere/seonaut/internal/models"
+	"github.com/stjudewashere/seonaut/internal/services"
+)
+
+// Río360: end to end crawl of a fake site that uses a fake third party font host,
+// like grispoabogados.com uses Google Fonts. It checks that the false alarms are gone
+// and that the real problems planted in the site are still reported.
+
+type e2eRecorder struct {
+	mu     sync.Mutex
+	nextId int64
+	urls   map[int64]string
+	issues map[int][]string
+	done   chan struct{}
+}
+
+func newE2ERecorder() *e2eRecorder {
+	return &e2eRecorder{urls: map[int64]string{}, issues: map[int][]string{}, done: make(chan struct{})}
+}
+
+func (r *e2eRecorder) SavePageReport(pr *models.PageReport, crawlId int64) (*models.PageReport, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.nextId++
+	pr.Id = r.nextId
+	r.urls[pr.Id] = pr.URL
+	return pr, nil
+}
+
+func (r *e2eRecorder) SaveIssues(issues <-chan *models.Issue) {
+	for i := range issues {
+		r.mu.Lock()
+		r.issues[i.ErrorType] = append(r.issues[i.ErrorType], r.urls[i.PageReportId])
+		r.mu.Unlock()
+	}
+}
+
+func (r *e2eRecorder) SaveCrawl(p models.Project) (*models.Crawl, error) {
+	return &models.Crawl{Id: 1, ProjectId: p.Id, URL: p.URL}, nil
+}
+func (r *e2eRecorder) GetLastCrawl(p *models.Project) models.Crawl { return models.Crawl{} }
+func (r *e2eRecorder) GetLastCrawls(p models.Project, limit int) []models.Crawl {
+	return nil
+}
+func (r *e2eRecorder) DeleteCrawlData(c *models.Crawl)                {}
+func (r *e2eRecorder) CountIssuesByPriority(crawlId int64, p int) int { return 0 }
+func (r *e2eRecorder) UpdateCrawl(c *models.Crawl)                    { close(r.done) }
+
+func (r *e2eRecorder) get(errorType int) []string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	u := append([]string{}, r.issues[errorType]...)
+	sort.Strings(u)
+	return u
+}
+
+func newFontsServer() *httptest.Server {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/css2", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/css; charset=utf-8")
+		fmt.Fprint(w, "@font-face{font-family:Inter;src:url(/s/inter/v21/UcCO3FwrK3iLTeHuS_nVMrMxCp50.ttf)}")
+	})
+	mux.HandleFunc("/s/inter/v21/UcCO3FwrK3iLTeHuS_nVMrMxCp50.ttf", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "font/ttf")
+		fmt.Fprint(w, "font")
+	})
+	return httptest.NewServer(mux)
+}
+
+func newSiteServer(fonts string, extraHTML string, external map[string]int) *httptest.Server {
+	mux := http.NewServeMux()
+	hsts := "max-age=31536000; includeSubDomains"
+	head := `<head><title>Sitio de prueba con un título razonable</title>` +
+		`<link rel="stylesheet" href="` + fonts + `/css2?family=Inter:wght@400&display=swap">` +
+		`<link rel="stylesheet" href="/assets/css/style.css"></head>`
+
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/" {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Strict-Transport-Security", hsts)
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		fmt.Fprint(w, `<html lang="es">`+head+`<body><h1>Inicio</h1>`+
+			`<img src="/assets/img/hero.webp" alt="a" width="1" height="1">`+
+			`<img src="/assets/img/foto_equipo.webp" alt="b" width="1" height="1">`+
+			`<img src="/assets/img/mal-tipo.png" alt="c" width="1" height="1">`+
+			`<a href="/sin-hsts">sin hsts</a>`+extraHTML+`</body></html>`)
+	})
+	mux.HandleFunc("/sin-hsts", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		fmt.Fprint(w, `<html lang="es">`+head+`<body><h1>Sin HSTS</h1><a href="/">inicio</a></body></html>`)
+	})
+	mux.HandleFunc("/assets/css/style.css", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/css")
+		fmt.Fprint(w, "body{color:#000}")
+	})
+	mux.HandleFunc("/assets/img/hero.webp", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "image/webp")
+		fmt.Fprint(w, "img")
+	})
+	mux.HandleFunc("/assets/img/foto_equipo.webp", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "image/webp")
+		fmt.Fprint(w, "img")
+	})
+	mux.HandleFunc("/assets/img/mal-tipo.png", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/plain")
+		fmt.Fprint(w, "img")
+	})
+	for path, status := range external {
+		status := status
+		mux.HandleFunc(path, func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(status)
+		})
+	}
+	return httptest.NewServer(mux)
+}
+
+// runE2ECrawl crawls the site and returns the recorder with the issues found.
+func runE2ECrawl(t *testing.T, siteURL string, checkExternal bool) *e2eRecorder {
+	t.Helper()
+	rec := newE2ERecorder()
+	broker := services.NewPubSubBroker()
+	reportManager := services.NewReportManager(rec)
+	for _, r := range pagereporters.GetAllReporters() {
+		reportManager.AddPageReporter(r)
+	}
+	handler := services.NewCrawlerHandler(rec, broker, reportManager)
+	svc := services.NewCrawlerService(rec, services.CrawlerServicesContainer{
+		Broker:         broker,
+		ReportManager:  reportManager,
+		CrawlerHandler: handler,
+		ArchiveService: services.NewArchiveService(""),
+		Config:         &config.CrawlerConfig{Agent: "testbot"},
+	})
+
+	p := models.Project{Id: 1, URL: siteURL, CheckExternalLinks: checkExternal}
+	if err := svc.StartCrawler(p, models.BasicAuth{}); err != nil {
+		t.Fatalf("StartCrawler: %v", err)
+	}
+
+	select {
+	case <-rec.done:
+	case <-time.After(60 * time.Second):
+		t.Fatal("crawl did not finish")
+	}
+
+	return rec
+}
+
+func assertIssues(t *testing.T, rec *e2eRecorder, name string, errorType int, want []string) {
+	t.Helper()
+	sort.Strings(want)
+	got := rec.get(errorType)
+	if fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Errorf("%s:\n got  %v\n want %v", name, got, want)
+	}
+}
+
+func TestRio360FalsasAlarmasCrawl(t *testing.T) {
+	fonts := newFontsServer()
+	defer fonts.Close()
+	site := newSiteServer(fonts.URL, "", nil)
+	defer site.Close()
+
+	rec := runE2ECrawl(t, site.URL, false)
+
+	// HSTS: only the HTML page without the header. Not the site's static files,
+	// not the third party CSS or fonts.
+	assertIssues(t, rec, "HSTS", errors.ErrorMissingHSTSHeader, []string{site.URL + "/sin-hsts"})
+
+	// Underscore: the site's own image is reported, the font file with "_" is not.
+	assertIssues(t, rec, "Underscore", errors.ErrorUnderscoreURL, []string{site.URL + "/assets/img/foto_equipo.webp"})
+
+	// Media type: the extensionless css2 stylesheet is fine, the png served as
+	// text/plain is still reported.
+	assertIssues(t, rec, "Media type", errors.ErrorIncorrectMediaType, []string{site.URL + "/assets/img/mal-tipo.png"})
+}

@@ -46,4 +46,8 @@ type PageReport struct {
 	// third party resources (fonts, analytics). It is set while crawling and
 	// is not stored.
 	External bool
+
+	// UsedAsStylesheet is true when the URL was linked as a stylesheet in a crawled
+	// page. It is set while crawling and is not stored.
+	UsedAsStylesheet bool
 }

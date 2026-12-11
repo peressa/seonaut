@@ -45,6 +45,12 @@ func NewIncorrectMediaTypeReporter() *models.PageIssueReporter {
 			return true
 		}
 
+		// A stylesheet served as text/css is correct whatever its URL looks like,
+		// for instance https://fonts.googleapis.com/css2?family=... has no extension.
+		if pageReport.UsedAsStylesheet && pageReport.MediaType == "text/css" {
+			return false
+		}
+
 		ext := filepath.Ext(pageReport.ParsedURL.Path)
 		if ext == "" {
 			ext = ".html"

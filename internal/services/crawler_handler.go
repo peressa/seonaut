@@ -31,7 +31,8 @@ type CrawlerHandler struct {
 }
 
 type crawlerData struct {
-	Depth int
+	Depth      int
+	Stylesheet bool // The URL was requested as a stylesheet (<link rel="stylesheet">)
 }
 
 type Archiver interface {
@@ -80,6 +81,7 @@ func (s *CrawlerHandler) responseCallback(crawl *models.Crawl, p *models.Project
 		pageReport.InSitemap = r.InSitemap
 		pageReport.Crawled = !pageReport.Timeout && (p.FollowNofollow || !pageReport.Nofollow)
 		pageReport.External = pageReport.ParsedURL != nil && !c.IsInternal(pageReport.ParsedURL.Host)
+		pageReport.UsedAsStylesheet = d.Stylesheet
 
 		// Add link URLs to the crawler considering the nofollow attribute as well as
 		// the projects FollowNoFollow option. In case the URL is blocked by the robots.txt
@@ -108,8 +110,18 @@ func (s *CrawlerHandler) responseCallback(crawl *models.Crawl, p *models.Project
 
 		// Add the resource URLs to the crawler. If the URL is blocked in the robots.txt
 		// Save a new blocked PageReport.
+		// Stylesheet URLs are flagged so the media type check knows how they are used.
+		stylesheets := make(map[string]bool)
+		for _, st := range pageReport.Styles {
+			if su, err := url.Parse(st); err == nil {
+				stylesheets[su.String()] = true
+			}
+		}
+
 		for _, u := range s.getResourceURLs(pageReport) {
-			err := c.AddRequest(&crawler.RequestMessage{URL: u, IgnoreDomain: true, Data: requestData})
+			resourceData := requestData
+			resourceData.Stylesheet = stylesheets[u.String()]
+			err := c.AddRequest(&crawler.RequestMessage{URL: u, IgnoreDomain: true, Data: resourceData})
 			if errors.Is(err, crawler.ErrBlockedByRobotstxt) {
 				s.saveBlockedPageReport(u, crawl)
 				crawl.BlockedByRobotstxt++
