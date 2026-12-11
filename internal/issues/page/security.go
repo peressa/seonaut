@@ -15,8 +15,19 @@ import (
 // Returns a report_manager.PageIssueReporter with a callback function that
 // reports if the page's HSTS header is missing. The callback returns true if the Strict-Transport-Security,
 // header does not exist or is not valid.
+//
+// HSTS is a policy for the whole host: the browser learns it from the site's HTML
+// documents and then applies it to every request to that host. Because of that only
+// HTML documents are checked. Static resources (images, scripts, styles, fonts) are
+// covered by the policy their host's pages deliver, and resources served from other
+// hosts (Google Fonts, analytics) are not the crawled site's issue. If the site's
+// pages lack the header the issue is still reported on those pages.
 func NewMissingHSTSHeaderReporter() *models.PageIssueReporter {
 	c := func(pageReport *models.PageReport, htmlNode *html.Node, header *http.Header) bool {
+		if pageReport.MediaType != "text/html" {
+			return false
+		}
+
 		hstsHeader := header.Get("Strict-Transport-Security")
 		if hstsHeader == "" {
 			return true

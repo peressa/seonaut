@@ -21,7 +21,7 @@ func TestMissingHSTSHeaderIssues(t *testing.T) {
 	}
 
 	// Run the reporter callback with the PageReport.
-	reportsIssue := reporter.Callback(&models.PageReport{}, &html.Node{}, &http.Header{})
+	reportsIssue := reporter.Callback(&models.PageReport{MediaType: "text/html"}, &html.Node{}, &http.Header{})
 
 	// The reporter should not found any issue.
 	if reportsIssue == false {
@@ -41,11 +41,43 @@ func TestMissingHSTSHeaderNoIssues(t *testing.T) {
 	header.Set("Strict-Transport-Security", "max-age=31536000; includeSubDomains; preload")
 
 	// Run the reporter callback with the PageReport.
-	reportsIssue := reporter.Callback(&models.PageReport{}, &html.Node{}, header)
+	reportsIssue := reporter.Callback(&models.PageReport{MediaType: "text/html"}, &html.Node{}, header)
 
 	// The reporter should not found any issue.
 	if reportsIssue == true {
 		t.Errorf("TestMissingHSTSHeaderNoIssues: reportsIssue should be false")
+	}
+}
+
+// HSTS is a per-host policy delivered by the site's HTML documents. Static resources
+// (from the site or from other hosts such as Google Fonts) must not be reported, while
+// an HTML page without a valid header must still be reported.
+func TestMissingHSTSHeaderOnlyHTMLDocuments(t *testing.T) {
+	reporter := page.NewMissingHSTSHeaderReporter()
+
+	resources := []*models.PageReport{
+		{URL: "https://example.com/assets/img/hero.webp", MediaType: "image/webp"},
+		{URL: "https://example.com/assets/js/scripts.js", MediaType: "application/javascript"},
+		{URL: "https://example.com/assets/css/style.css", MediaType: "text/css"},
+		{URL: "https://fonts.gstatic.com/s/inter/v21/font.ttf", MediaType: "font/ttf"},
+		{URL: "https://fonts.googleapis.com/css2?family=Inter", MediaType: "text/css"},
+	}
+
+	for _, r := range resources {
+		if reporter.Callback(r, &html.Node{}, &http.Header{}) {
+			t.Errorf("TestMissingHSTSHeaderOnlyHTMLDocuments: %s should not be reported", r.URL)
+		}
+	}
+
+	pageReport := &models.PageReport{URL: "https://example.com/contact", MediaType: "text/html"}
+	if !reporter.Callback(pageReport, &html.Node{}, &http.Header{}) {
+		t.Errorf("TestMissingHSTSHeaderOnlyHTMLDocuments: HTML page without HSTS should be reported")
+	}
+
+	invalid := &http.Header{}
+	invalid.Set("Strict-Transport-Security", "max-age=abc")
+	if !reporter.Callback(pageReport, &html.Node{}, invalid) {
+		t.Errorf("TestMissingHSTSHeaderOnlyHTMLDocuments: HTML page with invalid HSTS should be reported")
 	}
 }
 
