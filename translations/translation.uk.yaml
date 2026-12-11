@@ -317,6 +317,7 @@ PAGE_HAS_NOFOLLOW: Ця сторінка має мета-тег nofollow.
 PAGE_LINKS_ARE_NOFOLLOW: Посилання на цій сторінці вважаються nofollow, навіть якщо вони не мають атрибута nofollow.
 NO_INTERNAL_LINKS: На цій сторінці немає внутрішніх посилань.
 BROKEN_LINK: Бите посилання
+VERIFICATION_BLOCKED: Перевірку заблоковано (сайт відхиляє автоматичні перевірки)
 NO_EXTERNAL_LINKS: На цій сторінці немає зовнішніх посилань.
 NO_ALT_ATTRIBUTE: Немає атрибута alt
 NO_IMAGES: На цій сторінці немає зображень.

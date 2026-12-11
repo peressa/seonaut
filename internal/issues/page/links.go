@@ -205,6 +205,11 @@ func NewExternalLinkBrokenReporter() *models.PageIssueReporter {
 		}
 
 		for _, l := range pageReport.ExternalLinks {
+			// Río360: a blocked verification (LinkedIn 999) is not a broken link.
+			if l.StatusCode == models.StatusVerificationBlocked {
+				continue
+			}
+
 			if l.StatusCode < 0 || l.StatusCode > 399 {
 				return true
 			}

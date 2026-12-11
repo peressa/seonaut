@@ -317,6 +317,7 @@ PAGE_HAS_NOFOLLOW: This page has the nofollow meta tag.
 PAGE_LINKS_ARE_NOFOLLOW: Links in this page are considered nofollow even if the do not have the nofollow attribute.
 NO_INTERNAL_LINKS: There are no internal links in this page.
 BROKEN_LINK: Broken Link
+VERIFICATION_BLOCKED: Verification blocked (the site rejects automated checks)
 NO_EXTERNAL_LINKS: There are no external links in this page.
 NO_ALT_ATTRIBUTE: No alt attribute
 NO_IMAGES: There are no images in this page.

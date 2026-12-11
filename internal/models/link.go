@@ -15,3 +15,7 @@ type Link struct {
 	UGC        bool
 	StatusCode int
 }
+
+// StatusVerificationBlocked is the non standard status code LinkedIn returns to every
+// automated client. The link could not be verified, but that doesn't mean it is broken.
+const StatusVerificationBlocked = 999

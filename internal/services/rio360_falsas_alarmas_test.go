@@ -21,16 +21,17 @@ import (
 // and that the real problems planted in the site are still reported.
 
 type e2eRecorder struct {
-	mu     sync.Mutex
-	nextId int64
-	urls   map[int64]string
-	issues map[int][]string
-	done   chan struct{}
-	crawl  *models.Crawl
+	mu         sync.Mutex
+	nextId     int64
+	urls       map[int64]string
+	issues     map[int][]string
+	done       chan struct{}
+	crawl      *models.Crawl
+	linkStatus map[string]int
 }
 
 func newE2ERecorder() *e2eRecorder {
-	return &e2eRecorder{urls: map[int64]string{}, issues: map[int][]string{}, done: make(chan struct{})}
+	return &e2eRecorder{urls: map[int64]string{}, linkStatus: map[string]int{}, issues: map[int][]string{}, done: make(chan struct{})}
 }
 
 func (r *e2eRecorder) SavePageReport(pr *models.PageReport, crawlId int64) (*models.PageReport, error) {
@@ -39,6 +40,9 @@ func (r *e2eRecorder) SavePageReport(pr *models.PageReport, crawlId int64) (*mod
 	r.nextId++
 	pr.Id = r.nextId
 	r.urls[pr.Id] = pr.URL
+	for _, l := range pr.ExternalLinks {
+		r.linkStatus[l.URL] = l.StatusCode
+	}
 	return pr, nil
 }
 
@@ -209,4 +213,41 @@ func TestRio360EnlacesFollowComoInformacion(t *testing.T) {
 	if rec.crawl.ExternalFollowLinks != 1 {
 		t.Errorf("ExternalFollowLinks = %d, want 1 (shown as information in the dashboard)", rec.crawl.ExternalFollowLinks)
 	}
+}
+
+// A fake LinkedIn: rejects HEAD with 405 and answers 999 to GET, like the real one
+// does with robots. A real broken link (404) must still be reported.
+func TestRio360LinkedIn999NoEsEnlaceRoto(t *testing.T) {
+	linkedin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/roto":
+			w.WriteHeader(http.StatusNotFound)
+		case r.Method == http.MethodHead:
+			w.WriteHeader(http.StatusMethodNotAllowed)
+		default:
+			w.WriteHeader(999)
+		}
+	}))
+	defer linkedin.Close()
+
+	fonts := newFontsServer()
+	defer fonts.Close()
+
+	perfil := linkedin.URL + "/in/jorge-daniel-grispo/"
+	roto := linkedin.URL + "/roto"
+
+	site := newSiteServer(fonts.URL, `<a href="`+perfil+`">LinkedIn</a>`, nil)
+	rec := runE2ECrawl(t, site.URL, true)
+	site.Close()
+
+	assertIssues(t, rec, "LinkedIn", errors.ErrorExternalLinkBroken, nil)
+	if got := rec.linkStatus[perfil]; got != 999 {
+		t.Errorf("LinkedIn status = %d, want 999 (checked with GET after HEAD 405)", got)
+	}
+
+	site = newSiteServer(fonts.URL, `<a href="`+perfil+`">LinkedIn</a><a href="`+roto+`">roto</a>`, nil)
+	defer site.Close()
+	rec = runE2ECrawl(t, site.URL, true)
+
+	assertIssues(t, rec, "Real 404", errors.ErrorExternalLinkBroken, []string{site.URL + "/"})
 }

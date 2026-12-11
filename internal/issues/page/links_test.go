@@ -494,3 +494,28 @@ func TestLocalhostLinks(t *testing.T) {
 	}
 
 }
+
+// LinkedIn answers 999 to every automated client: that is a blocked verification,
+// not a broken link. Real 404s and failed requests must still be reported.
+func TestExternalLinkBrokenVerificationBlocked(t *testing.T) {
+	reporter := page.NewExternalLinkBrokenReporter()
+
+	newPage := func(status int) *models.PageReport {
+		return &models.PageReport{
+			Crawled:       true,
+			MediaType:     "text/html",
+			StatusCode:    200,
+			ExternalLinks: []models.Link{{URL: "https://www.linkedin.com/in/someone/", StatusCode: status}},
+		}
+	}
+
+	if reporter.Callback(newPage(models.StatusVerificationBlocked), &html.Node{}, &http.Header{}) {
+		t.Errorf("TestExternalLinkBrokenVerificationBlocked: 999 should not be reported as broken")
+	}
+
+	for _, status := range []int{404, 410, 500, -1} {
+		if !reporter.Callback(newPage(status), &html.Node{}, &http.Header{}) {
+			t.Errorf("TestExternalLinkBrokenVerificationBlocked: status %d should be reported as broken", status)
+		}
+	}
+}

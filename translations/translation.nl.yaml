@@ -317,6 +317,7 @@ PAGE_HAS_NOFOLLOW: Deze pagina heeft de nofollow-metatag.
 PAGE_LINKS_ARE_NOFOLLOW: Links op deze pagina worden als nofollow beschouwd, ook als ze niet het nofollow-attribuut hebben.
 NO_INTERNAL_LINKS: Er zijn geen interne links op deze pagina.
 BROKEN_LINK: Gebroken link
+VERIFICATION_BLOCKED: Verificatie geblokkeerd (de site weigert automatische controles)
 NO_EXTERNAL_LINKS: Er zijn geen externe links op deze pagina.
 NO_ALT_ATTRIBUTE: Geen alt-attribuut
 NO_IMAGES: Er zijn geen afbeeldingen op deze pagina.

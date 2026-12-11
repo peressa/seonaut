@@ -345,6 +345,15 @@ func (s *CrawlerHandler) checkExternalLinks(client crawler.Client, pageReport *m
 		res, err := client.Head(l.URL)
 		if err == nil {
 			statusCode = res.Response.StatusCode
+
+			// Río360: some servers (LinkedIn among them) don't accept HEAD requests.
+			// Check those links again with GET before considering them broken.
+			if statusCode == http.StatusMethodNotAllowed || statusCode == http.StatusNotImplemented {
+				if g, err := client.Get(l.URL); err == nil {
+					statusCode = g.Response.StatusCode
+					g.Response.Body.Close()
+				}
+			}
 		}
 
 		s.externalLinksStatus[l.URL] = statusCode

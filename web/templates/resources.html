@@ -666,7 +666,7 @@
 							{{ if and (not .NoFollow) (not $external_nofollow ) }}<br><span class="alert">{{ trans "FOLLOW" }}</span>{{ end }}
 							{{ if .Sponsored }}<span class="alert"><small>{{ trans "SPONSORED" }}</small></span>{{ end }}
 							{{ if .UGC }}<span class="alert"><small>{{ trans "UGC" }}</small></span>{{ end }}
-							{{ if gt .StatusCode 299 }}<span class="alert"><small>{{ trans "STATUS_CODE" }} {{ .StatusCode }}</small></span>{{ end }}
+							{{ if eq .StatusCode 999 }}<span><small>{{ trans "VERIFICATION_BLOCKED" }}</small></span>{{ else if gt .StatusCode 299 }}<span class="alert"><small>{{ trans "STATUS_CODE" }} {{ .StatusCode }}</small></span>{{ end }}
 							{{ if lt .StatusCode 0 }}<span class="alert"><small>{{ trans "BROKEN_LINK" }}</small></span>{{ end }}
 						</div>
 					</div>

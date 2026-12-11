@@ -317,6 +317,7 @@ PAGE_HAS_NOFOLLOW: این صفحه دارای متاتگ nofollow است.
 PAGE_LINKS_ARE_NOFOLLOW: لینک‌های این صفحه حتی اگر ویژگی nofollow را نداشته باشند، به عنوان nofollow در نظر گرفته می‌شوند.
 NO_INTERNAL_LINKS: هیچ لینک داخلی در این صفحه وجود ندارد.
 BROKEN_LINK: لینک شکسته
+VERIFICATION_BLOCKED: بررسی مسدود شد (سایت بررسی‌های خودکار را رد می‌کند)
 NO_EXTERNAL_LINKS: هیچ لینک خارجی در این صفحه وجود ندارد.
 NO_ALT_ATTRIBUTE: بدون ویژگی alt
 NO_IMAGES: هیچ تصویری در این صفحه وجود ندارد.
