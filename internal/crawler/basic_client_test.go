@@ -69,6 +69,45 @@ func TestRequestIntervalIsSharedByGETAndHEADForSelectedHosts(t *testing.T) {
 	}
 }
 
+func TestRateLimitedRequestsRetryOnlyForSelectedHosts(t *testing.T) {
+	for _, tc := range []struct {
+		name, host, retryAfter string
+		statuses               []int
+		wantCalls, wantStatus  int
+	}{
+		{"recovers", "sumaveritas.ong", "0", []int{429, 200}, 2, 200},
+		{"exhausts retries", "sumaveritas.ong", "0", []int{429, 429, 429}, 3, 429},
+		{"honors long wait", "sumaveritas.ong", "120", []int{429}, 1, 429},
+		{"does not retry other hosts", "example.org", "0", []int{429}, 1, 429},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			calls := 0
+			client := crawler.NewBasicClient(&crawler.ClientOptions{
+				RequestInterval: time.Millisecond,
+				IntervalHosts:   []string{"sumaveritas.ong"},
+			}, requestFunc(func(req *http.Request) (*http.Response, error) {
+				if calls >= len(tc.statuses) {
+					t.Fatalf("unexpected request to %s", req.URL)
+				}
+				status := tc.statuses[calls]
+				calls++
+				return &http.Response{
+					StatusCode: status,
+					Header:     http.Header{"Retry-After": {tc.retryAfter}},
+					Body:       http.NoBody,
+				}, nil
+			}))
+			result, err := client.Get("https://" + tc.host + "/")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := result.Response.StatusCode; got != tc.wantStatus || calls != tc.wantCalls {
+				t.Fatalf("got status %d after %d calls, want %d after %d calls", got, calls, tc.wantStatus, tc.wantCalls)
+			}
+		})
+	}
+}
+
 func (m *mockClient) Do(req *http.Request) (*http.Response, error) {
 	m.lastRequest = req
 

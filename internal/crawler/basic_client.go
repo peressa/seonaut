@@ -6,6 +6,7 @@ import (
 	"net/http/httptrace"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -63,7 +64,48 @@ func (c *BasicClient) request(method, urlStr string) (*ClientResponse, error) {
 		req.SetBasicAuth(c.Options.AuthUser, c.Options.AuthPass)
 	}
 
+	if c.Options.RequestInterval > 0 && slices.Contains(c.Options.IntervalHosts, strings.ToLower(req.URL.Hostname())) {
+		return c.pacedRequest(req)
+	}
 	return c.do(req)
+}
+
+// pacedRequest serializes requests across workers, including backoff after a 429.
+func (c *BasicClient) pacedRequest(req *http.Request) (*ClientResponse, error) {
+	c.requestLock.Lock()
+	defer func() {
+		c.nextRequest = time.Now().Add(c.Options.RequestInterval)
+		c.requestLock.Unlock()
+	}()
+	time.Sleep(time.Until(c.nextRequest))
+
+	for attempt := 0; ; attempt++ {
+		result, err := c.do(req.Clone(req.Context()))
+		if err != nil || result.Response.StatusCode != http.StatusTooManyRequests || attempt == 2 {
+			return result, err
+		}
+
+		delay := max(c.Options.RequestInterval, retryDelay(result.Response.Header.Get("Retry-After"), attempt))
+		if delay > time.Minute {
+			// Report a limit that cannot be retried within the crawler's backoff budget.
+			return result, nil
+		}
+		result.Response.Body.Close()
+		time.Sleep(delay)
+	}
+}
+
+func retryDelay(header string, attempt int) time.Duration {
+	if seconds, err := strconv.Atoi(header); err == nil && seconds >= 0 {
+		if seconds > 60 {
+			return time.Minute + time.Second
+		}
+		return time.Duration(seconds) * time.Second
+	}
+	if when, err := http.ParseTime(header); err == nil {
+		return time.Until(when)
+	}
+	return time.Duration(attempt+1) * 10 * time.Second
 }
 
 // Returns true if the domain exists in the BasicAutDomains slice.
@@ -90,16 +132,6 @@ func (c *BasicClient) Head(urlStr string) (*ClientResponse, error) {
 // do executes a request and returns its response and error.
 // It sets the client's User-Agent as well as the BasicAuth details if they are available.
 func (c *BasicClient) do(req *http.Request) (*ClientResponse, error) {
-	// Keep the wait outside the TTFB measurement and share the interval across workers.
-	if c.Options.RequestInterval > 0 && slices.Contains(c.Options.IntervalHosts, strings.ToLower(req.URL.Hostname())) {
-		c.requestLock.Lock()
-		defer func() {
-			c.nextRequest = time.Now().Add(c.Options.RequestInterval)
-			c.requestLock.Unlock()
-		}()
-		time.Sleep(time.Until(c.nextRequest))
-	}
-
 	cr := &ClientResponse{}
 
 	start := time.Now()
