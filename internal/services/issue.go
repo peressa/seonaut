@@ -35,7 +35,7 @@ func (s *IssueService) GetIssuesCount(crawlID int64) *models.IssueCount {
 		CriticalIssues: s.repository.FindIssuesByTypeAndPriority(crawlID, Critical),
 		AlertIssues:    s.repository.FindIssuesByTypeAndPriority(crawlID, Alert),
 		WarningIssues:  s.repository.FindIssuesByTypeAndPriority(crawlID, Warning),
-		PassedIssues:   s.repository.FindPassedIssues(crawlID),
+		PassedIssues:   withoutInformational(s.repository.FindPassedIssues(crawlID)),
 	}
 }
 
@@ -64,4 +64,22 @@ func (s *IssueService) GetPaginatedReportsByIssue(crawlId int64, currentPage int
 	}
 
 	return paginatorView, nil
+}
+
+// Río360: issue types that are information, not problems. They are never reported
+// so they must not be listed as passed either.
+var informationalIssueTypes = map[string]bool{
+	"ERROR_EXTERNAL_WITHOUT_NOFOLLOW": true,
+}
+
+// withoutInformational removes the informational issue types from a list of issue groups.
+func withoutInformational(groups []models.IssueGroup) []models.IssueGroup {
+	filtered := []models.IssueGroup{}
+	for _, g := range groups {
+		if !informationalIssueTypes[g.ErrorType] {
+			filtered = append(filtered, g)
+		}
+	}
+
+	return filtered
 }

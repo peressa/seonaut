@@ -26,6 +26,7 @@ type e2eRecorder struct {
 	urls   map[int64]string
 	issues map[int][]string
 	done   chan struct{}
+	crawl  *models.Crawl
 }
 
 func newE2ERecorder() *e2eRecorder {
@@ -58,7 +59,10 @@ func (r *e2eRecorder) GetLastCrawls(p models.Project, limit int) []models.Crawl 
 }
 func (r *e2eRecorder) DeleteCrawlData(c *models.Crawl)                {}
 func (r *e2eRecorder) CountIssuesByPriority(crawlId int64, p int) int { return 0 }
-func (r *e2eRecorder) UpdateCrawl(c *models.Crawl)                    { close(r.done) }
+func (r *e2eRecorder) UpdateCrawl(c *models.Crawl) {
+	r.crawl = c
+	close(r.done)
+}
 
 func (r *e2eRecorder) get(errorType int) []string {
 	r.mu.Lock()
@@ -189,4 +193,20 @@ func TestRio360FalsasAlarmasCrawl(t *testing.T) {
 	// Media type: the extensionless css2 stylesheet is fine, the png served as
 	// text/plain is still reported.
 	assertIssues(t, rec, "Media type", errors.ErrorIncorrectMediaType, []string{site.URL + "/assets/img/mal-tipo.png"})
+}
+
+// External follow links are information, not a problem: no issue is created but the
+// crawl still counts them for the dashboard.
+func TestRio360EnlacesFollowComoInformacion(t *testing.T) {
+	fonts := newFontsServer()
+	defer fonts.Close()
+	site := newSiteServer(fonts.URL, `<a href="https://example.org/">externo follow</a>`, nil)
+	defer site.Close()
+
+	rec := runE2ECrawl(t, site.URL, false)
+
+	assertIssues(t, rec, "External follow", errors.ErrorExternalWithoutNoFollow, nil)
+	if rec.crawl.ExternalFollowLinks != 1 {
+		t.Errorf("ExternalFollowLinks = %d, want 1 (shown as information in the dashboard)", rec.crawl.ExternalFollowLinks)
+	}
 }

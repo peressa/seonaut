@@ -38,7 +38,9 @@ func GetAllReporters() []*models.PageIssueReporter {
 		// Add link issue reporters
 		NewTooManyLinksReporter(),
 		NewInternalNoFollowLinksReporter(),
-		NewExternalLinkWitoutNoFollowReporter(),
+		// Río360: external follow links are normal, not a problem. They are shown as
+		// information in the dashboard (follow/nofollow chart) and in each page's
+		// external links list, so NewExternalLinkWitoutNoFollowReporter is not used.
 		NewHTTPLinksReporter(),
 		NewDeadendReporter(),
 		NewExternalLinkRedirectReporter(),
