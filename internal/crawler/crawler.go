@@ -358,6 +358,13 @@ func (c *Crawler) queueSitemapURLs() {
 	})
 }
 
+// IsInternal returns true if the host belongs to the crawled site (the same domains
+// the crawler is allowed to crawl). Resources from other hosts, such as Google Fonts,
+// are crawled with IgnoreDomain and are external.
+func (c *Crawler) IsInternal(host string) bool {
+	return c.domainIsAllowed(host)
+}
+
 // Returns true if the crawler is allowed to crawl the domain, checking the allowedDomains slice.
 // If the AllowSubdomains option is set, returns true the given domain is a subdomain of the
 // crawlers's base domain.

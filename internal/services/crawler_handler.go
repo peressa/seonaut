@@ -79,6 +79,7 @@ func (s *CrawlerHandler) responseCallback(crawl *models.Crawl, p *models.Project
 		pageReport.BlockedByRobotstxt = r.Blocked
 		pageReport.InSitemap = r.InSitemap
 		pageReport.Crawled = !pageReport.Timeout && (p.FollowNofollow || !pageReport.Nofollow)
+		pageReport.External = pageReport.ParsedURL != nil && !c.IsInternal(pageReport.ParsedURL.Host)
 
 		// Add link URLs to the crawler considering the nofollow attribute as well as
 		// the projects FollowNoFollow option. In case the URL is blocked by the robots.txt

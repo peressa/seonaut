@@ -163,3 +163,29 @@ func TestMultiplSlashes(t *testing.T) {
 		t.Errorf("TestMultiplSlashes: reportsIssue should be true")
 	}
 }
+
+// External resources, such as Google Fonts files, are out of the site's control and
+// must not be reported even if their URL has an underscore. The site's own URLs with
+// underscores must still be reported, including its static resources.
+func TestUnderscoreURLOnlyInternal(t *testing.T) {
+	reporter := page.NewUnderscoreURLReporter()
+
+	external := &models.PageReport{
+		URL:       "https://fonts.gstatic.com/s/inter/v21/UcCO3FwrK3iLTeHuS_nVMrMxCp50SjIw2boKoduKmMEVuOKfMZg.ttf",
+		MediaType: "font/ttf",
+		External:  true,
+	}
+	if reporter.Callback(external, &html.Node{}, &http.Header{}) {
+		t.Errorf("TestUnderscoreURLOnlyInternal: external URL should not be reported")
+	}
+
+	internal := []*models.PageReport{
+		{URL: "https://example.com/some_page", MediaType: "text/html"},
+		{URL: "https://example.com/assets/img/hero_image.webp", MediaType: "image/webp"},
+	}
+	for _, p := range internal {
+		if !reporter.Callback(p, &html.Node{}, &http.Header{}) {
+			t.Errorf("TestUnderscoreURLOnlyInternal: %s should be reported", p.URL)
+		}
+	}
+}

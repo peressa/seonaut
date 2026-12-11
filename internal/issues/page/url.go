@@ -11,9 +11,14 @@ import (
 )
 
 // Returns a report_manager.PageIssueReporter with a callback function that checks
-// if URL has undescore characters.
+// if URL has undescore characters. Only the crawled site's URLs are checked: external
+// resources (for instance Google Fonts files) are out of the site owner's control.
 func NewUnderscoreURLReporter() *models.PageIssueReporter {
 	c := func(pageReport *models.PageReport, htmlNode *html.Node, header *http.Header) bool {
+		if pageReport.External {
+			return false
+		}
+
 		return strings.Contains(pageReport.URL, "_")
 	}
 

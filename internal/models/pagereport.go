@@ -41,4 +41,9 @@ type PageReport struct {
 	BodyHash           string
 	Timeout            bool
 	TTFB               int
+
+	// External is true for URLs that don't belong to the crawled site, such as
+	// third party resources (fonts, analytics). It is set while crawling and
+	// is not stored.
+	External bool
 }
