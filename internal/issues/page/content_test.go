@@ -105,7 +105,7 @@ func TestIncorrectMediaTypeNoIssues(t *testing.T) {
 // Test NewIncorrectMediaType with URLs that have incorrect media types.
 // It should report the issues.
 func TestIncorrectMediaTypeIssues(t *testing.T) {
-	pageReport := &models.PageReport{} // Test missing media type
+	pageReport := &models.PageReport{StatusCode: 200} // Test missing media type
 
 	reporter := page.NewIncorrectMediaTypeReporter()
 	if reporter.ErrorType != errors.ErrorIncorrectMediaType {
@@ -125,9 +125,10 @@ func TestIncorrectMediaTypeIssues(t *testing.T) {
 	}
 
 	pageReport = &models.PageReport{
-		MediaType: "text/html",
-		URL:       u,
-		ParsedURL: parsedURL,
+		MediaType:  "text/html",
+		URL:        u,
+		ParsedURL:  parsedURL,
+		StatusCode: 200,
 	}
 
 	reportsIssue = reporter.Callback(pageReport, &html.Node{}, &http.Header{})
@@ -280,19 +281,59 @@ func TestIncorrectMediaTypeStylesheet(t *testing.T) {
 		t.Fatalf("error parsing URL: %v", err)
 	}
 
-	stylesheet := &models.PageReport{URL: u, ParsedURL: parsedURL, MediaType: "text/css", UsedAsStylesheet: true}
+	stylesheet := &models.PageReport{URL: u, ParsedURL: parsedURL, StatusCode: 200, MediaType: "text/css", UsedAsStylesheet: true}
 	if reporter.Callback(stylesheet, &html.Node{}, &http.Header{}) {
 		t.Errorf("TestIncorrectMediaTypeStylesheet: text/css stylesheet should not be reported")
 	}
 
-	wrongType := &models.PageReport{URL: u, ParsedURL: parsedURL, MediaType: "text/plain", UsedAsStylesheet: true}
+	wrongType := &models.PageReport{URL: u, ParsedURL: parsedURL, StatusCode: 200, MediaType: "text/plain", UsedAsStylesheet: true}
 	if !reporter.Callback(wrongType, &html.Node{}, &http.Header{}) {
 		t.Errorf("TestIncorrectMediaTypeStylesheet: stylesheet served as text/plain should be reported")
 	}
 
 	pageURL, _ := url.Parse("https://example.com/about")
-	notStylesheet := &models.PageReport{URL: pageURL.String(), ParsedURL: pageURL, MediaType: "text/css"}
+	notStylesheet := &models.PageReport{URL: pageURL.String(), ParsedURL: pageURL, StatusCode: 200, MediaType: "text/css"}
 	if !reporter.Callback(notStylesheet, &html.Node{}, &http.Header{}) {
 		t.Errorf("TestIncorrectMediaTypeStylesheet: page served as text/css should be reported")
+	}
+}
+
+// Redirects have no body or media type, .mjs modules are JavaScript and third party
+// resources can't be checked against their (often missing) extension: none of them is
+// reported. A site resource served with the wrong type is still reported.
+func TestIncorrectMediaTypeRedirectsModulesAndExternal(t *testing.T) {
+	reporter := page.NewIncorrectMediaTypeReporter()
+
+	newReport := func(u, mediaType string, status int, external bool) *models.PageReport {
+		parsedURL, err := url.Parse(u)
+		if err != nil {
+			t.Fatalf("error parsing URL: %v", err)
+		}
+		return &models.PageReport{URL: u, ParsedURL: parsedURL, MediaType: mediaType, StatusCode: status, External: external}
+	}
+
+	notReported := []*models.PageReport{
+		newReport("https://example.com/contacto", "", 308, false),
+		newReport("https://example.com/missing.png", "text/html", 404, false),
+		newReport("https://example.com/assets/js/home.mjs", "application/javascript", 200, false),
+		newReport("https://example.com/assets/js/site.mjs", "text/javascript", 200, false),
+		newReport("https://images.unsplash.com/photo-1494790108377?auto=format&w=200", "image/jpeg", 200, true),
+		newReport("https://static.cloudflareinsights.com/beacon.min.js/vce7018", "text/javascript", 200, true),
+	}
+	for _, p := range notReported {
+		if reporter.Callback(p, &html.Node{}, &http.Header{}) {
+			t.Errorf("%s (%d %q) should not be reported", p.URL, p.StatusCode, p.MediaType)
+		}
+	}
+
+	reported := []*models.PageReport{
+		newReport("https://example.com/assets/img/photo.png", "text/plain", 200, false),
+		newReport("https://example.com/assets/js/site.mjs", "text/plain", 200, false),
+		newReport("https://example.com/page", "", 200, false),
+	}
+	for _, p := range reported {
+		if !reporter.Callback(p, &html.Node{}, &http.Header{}) {
+			t.Errorf("%s (%d %q) should be reported", p.URL, p.StatusCode, p.MediaType)
+		}
 	}
 }

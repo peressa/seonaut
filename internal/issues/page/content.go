@@ -41,8 +41,21 @@ func NewLittleContentReporter() *models.PageIssueReporter {
 
 func NewIncorrectMediaTypeReporter() *models.PageIssueReporter {
 	c := func(pageReport *models.PageReport, htmlNode *html.Node, header *http.Header) bool {
+		// Río360: only successful responses carry the resource itself. Redirects have
+		// no body (and usually no media type), errors and timeouts have their own issues.
+		if pageReport.StatusCode < 200 || pageReport.StatusCode >= 300 {
+			return false
+		}
+
 		if pageReport.MediaType == "" {
 			return true
+		}
+
+		// Río360: third party resources are out of the site's control, and their URLs
+		// often have no extension (images.unsplash.com/photo-...?w=200) so their type
+		// can't be checked against it.
+		if pageReport.External {
+			return false
 		}
 
 		// A stylesheet served as text/css is correct whatever its URL looks like,
@@ -57,7 +70,8 @@ func NewIncorrectMediaTypeReporter() *models.PageIssueReporter {
 		}
 
 		// Allow both "application/javascript" and "text/javascript" as valid types.
-		if ext == ".js" {
+		// Río360: JavaScript modules (.mjs) too.
+		if ext == ".js" || ext == ".mjs" {
 			return pageReport.MediaType != "application/javascript" && pageReport.MediaType != "text/javascript"
 		}
 
